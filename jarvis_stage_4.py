@@ -12,17 +12,15 @@ import json
 from google import genai
 from groq import Groq
 
-def load_secrets():
-    try:
-        with open("secrets.json", "r") as f:
-            return json.load(f)
-    except FileNotFoundError:
-        print("secrets.json not found. Make it first.")
-        return {}
+# Load keys from secret file
+with open("secrets.json", "r") as f:
+    secrets = json.load(f)
 
-secrets = load_secrets()
-GEMINI_KEY = secrets.get("GEMINI_API_KEY")
-GROQ_KEY = secrets.get("GROQ_API_KEY")
+# Gemini - New way
+gemini_client = genai.Client(api_key=secrets["GEMINI_API_KEY"])
+
+# Groq - New way
+groq_client = Groq(api_key=secrets["GROQ_API_KEY"])
 
 
 
@@ -96,11 +94,10 @@ def get_all_memory_text():
 
 # ---------- STAGE 4: AI BRAINS ----------
 try:
-    import google.generativeai as genai
+    from google import genai
     gemini_client = genai.Client(api_key=secrets["GEMINI_API_KEY"])
-    gemini_model = genai.GenerativeModel("gemini-1.5-flash")
 except Exception as e:
-    gemini_model = None
+    gemini_client = None
     print("Gemini not ready:", e)
 
 try:
@@ -113,7 +110,7 @@ except Exception as e:
 def ask_groq(user_text, memory_text):
     prompt = f"You are Jarvis. Answer in simple English. Keep it short.\nMemory:\n{memory_text}\nUser: {user_text}"
     res = groq_client.chat.completions.create(
-        model="llama-3.1-8b-instant",
+        model="llama-3.3-70b-versatile",  # new working model, old one is dead
         messages=[{"role": "user", "content": prompt}]
     )
     return res.choices[0].message.content
