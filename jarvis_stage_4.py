@@ -110,7 +110,7 @@ except Exception as e:
 def ask_groq(user_text, memory_text):
     prompt = f"You are Jarvis. Answer in simple English. Keep it short.\nMemory:\n{memory_text}\nUser: {user_text}"
     res = groq_client.chat.completions.create(
-        model="llama-3.3-70b-versatile",  # new working model, old one is dead
+        model="openai/gpt-oss-20b",  # new working model, old one is dead
         messages=[{"role": "user", "content": prompt}]
     )
     return res.choices[0].message.content
@@ -118,7 +118,7 @@ def ask_groq(user_text, memory_text):
 def ask_gemini(user_text, memory_text):
     prompt = f"You are Jarvis. Answer in simple English with one real-life example.\nMemory:\n{memory_text}\nUser: {user_text}"
     res = gemini_client.models.generate_content(
-        model="gemini-2.0-flash",
+        model="gemini-3.8-flash",
         contents=prompt
     )
     return res.text
