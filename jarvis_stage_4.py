@@ -9,7 +9,7 @@ import sqlite3
 import speech_recognition as sr
 import pyttsx3
 import json
-import google.generativeai as genai
+from google import genai
 from groq import Groq
 
 def load_secrets():
@@ -37,15 +37,25 @@ def speak(text):
 
 def listen():
     r = sr.Recognizer()
+    r.energy_threshold = 4000
+    r.pause_threshold = 0.8
+    r.dynamic_energy_threshold = True
     with sr.Microphone() as source:
         print("Listening...")
         r.adjust_for_ambient_noise(source, duration=0.5)
-        audio = r.listen(source)
+        try:
+            audio = r.listen(source, timeout=5, phrase_time_limit=5)
+        except sr.WaitTimeoutError:
+            print("No voice heard, waiting again...")
+            return ""
+        except:
+            return ""
     try:
-        text = r.recognizer_google(audio)
+        text = r.recognize_google(audio)
         print(f"You: {text}")
         return text.lower()
     except:
+        print("Did not hear clearly.")
         return ""
 
 # ---------- STAGE 2: MEMORY (DB) ----------
@@ -87,7 +97,7 @@ def get_all_memory_text():
 # ---------- STAGE 4: AI BRAINS ----------
 try:
     import google.generativeai as genai
-    genai.configure(api_key=GEMINI_KEY)
+    gemini_client = genai.Client(api_key=secrets["GEMINI_API_KEY"])
     gemini_model = genai.GenerativeModel("gemini-1.5-flash")
 except Exception as e:
     gemini_model = None
@@ -95,7 +105,7 @@ except Exception as e:
 
 try:
     from groq import Groq
-    groq_client = Groq(api_key=GROQ_KEY)
+    groq_client = Groq(api_key=secrets["GROQ_API_KEY"])
 except Exception as e:
     groq_client = None
     print("Groq not ready:", e)
@@ -110,7 +120,10 @@ def ask_groq(user_text, memory_text):
 
 def ask_gemini(user_text, memory_text):
     prompt = f"You are Jarvis. Answer in simple English with one real-life example.\nMemory:\n{memory_text}\nUser: {user_text}"
-    res = gemini_model.generate_content(prompt)
+    res = gemini_client.models.generate_content(
+        model="gemini-2.0-flash",
+        contents=prompt
+    )
     return res.text
 
 def choose_brain(user_text):
