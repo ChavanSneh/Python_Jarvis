@@ -4,34 +4,86 @@
 # Stage 3 = Privacy (show vs show and tell)
 # Stage 4 = AI Brain (Gemini + Groq)
 
-import os
-import sqlite3
+# jarvis_stage_4.py
+# Stage 1 = Mouth (edge_tts + pygame)
+# Stage 2 = Memory (DB)
+# Stage 3 = Privacy (session-wise, only for that one question)
+# Stage 4 = AI Brain (Gemini + Groq)
+
 import speech_recognition as sr
-import pyttsx3
+import time
+import datetime
+import webbrowser
+import asyncio
+import edge_tts
+import pygame
+import sqlite3
 import json
 from google import genai
 from groq import Groq
+import os
 
-# Load keys from secret file
+# ---------- SECRET FILE ----------
 with open("secrets.json", "r") as f:
     secrets = json.load(f)
 
-# Gemini - New way
-gemini_client = genai.Client(api_key=secrets["GEMINI_API_KEY"])
+# ---------- STAGE 4: AI BRAINS - Only one time, no duplicate ----------
+try:
+    gemini_client = genai.Client(api_key=secrets["GEMINI_API_KEY"])
+except Exception as e:
+    gemini_client = None
+    print("Gemini not ready:", e)
 
-# Groq - New way
-groq_client = Groq(api_key=secrets["GROQ_API_KEY"])
+try:
+    groq_client = Groq(api_key=secrets["GROQ_API_KEY"])
+except Exception as e:
+    groq_client = None
+    print("Groq not ready:", e)
 
-
-
-# ---------- STAGE 1: MOUTH ----------
-engine = pyttsx3.init()
-engine.setProperty('rate', 170)
-
+# ---------- STAGE 1: MOUTH - edge_tts + pygame only ----------
 def speak(text):
     print(f"Jarvis: {text}")
-    engine.say(text)
-    engine.runAndWait()
+
+    async def _speak():
+        filename = "jarvis_voice.mp3"
+
+        # Step 1: Free the old file first
+        try:
+            pygame.mixer.music.stop()
+            pygame.mixer.music.unload()
+            pygame.mixer.quit()
+        except:
+            pass
+
+        # Step 2: Wait a little, then delete old file if it exists
+        time.sleep(0.2)
+        try:
+            if os.path.exists(filename):
+                os.remove(filename)
+        except:
+            pass
+
+        # Step 3: Save new voice on same file
+        communicate = edge_tts.Communicate(text, "en-IN-NeerjaNeural")
+        await communicate.save(filename)
+
+        # Step 4: Play it
+        pygame.mixer.init()
+        pygame.mixer.music.load(filename)
+        pygame.mixer.music.play()
+
+        while pygame.mixer.music.get_busy():
+            pygame.time.wait(100)
+
+        # Step 5: Free it again for next time
+        try:
+            pygame.mixer.music.stop()
+            pygame.mixer.music.unload()
+            pygame.mixer.quit()
+        except:
+            pass
+
+    asyncio.run(_speak())
 
 def listen():
     r = sr.Recognizer()
@@ -92,25 +144,11 @@ def get_all_memory_text():
         text += f"{k}: {v}\n"
     return text
 
-# ---------- STAGE 4: AI BRAINS ----------
-try:
-    from google import genai
-    gemini_client = genai.Client(api_key=secrets["GEMINI_API_KEY"])
-except Exception as e:
-    gemini_client = None
-    print("Gemini not ready:", e)
-
-try:
-    from groq import Groq
-    groq_client = Groq(api_key=secrets["GROQ_API_KEY"])
-except Exception as e:
-    groq_client = None
-    print("Groq not ready:", e)
-
+# ---------- STAGE 4: AI FUNCTIONS ----------
 def ask_groq(user_text, memory_text):
     prompt = f"You are Jarvis. Answer in simple English. Keep it short.\nMemory:\n{memory_text}\nUser: {user_text}"
     res = groq_client.chat.completions.create(
-        model="openai/gpt-oss-20b",  # new working model, old one is dead
+        model="openai/gpt-oss-20b",
         messages=[{"role": "user", "content": prompt}]
     )
     return res.choices[0].message.content
@@ -149,11 +187,7 @@ def ask_jarvis_ai(user_text):
 # ---------- STAGE 3 + 4: MAIN LOOP ----------
 def main():
     init_db()
-    # Your old memory - already saved
-    # save_memory("name", "KalaShade") -> run this once if DB is empty
-
-    # STAGE 3: Privacy setting - change this one line only
-    privacy_mode = "show_and_tell"  # change to "show" for show-only
+    privacy_mode = "show_and_tell"
 
     speak("Jarvis Stage 4 ready. Say Hey Jarvis to start.")
     while True:
@@ -172,23 +206,31 @@ def main():
             if user_text == "":
                 continue
 
+            # Quit / Stop inside also - after Hey Jarvis
+            if "quit" in user_text or "stop" in user_text:
+                speak("Okay, closing Jarvis.")
+                break
+
+            # Session-wise check - only for THIS question
+            is_privacy = "privacy" in user_text
+
             # Remember command from Stage 2
             if "remember" in user_text:
-                # Example: "remember my name is KalaShade"
                 save_memory("user_note", user_text)
                 answer = "Okay, I remembered it."
             elif "what is my name" in user_text or "who am i" in user_text:
                 rows = get_memory()
                 answer = f"From my memory: {rows}" if rows else "I don't have your name saved yet."
             else:
-                # Normal AI answer
                 answer = ask_jarvis_ai(user_text)
 
-            # STAGE 3: Privacy output
-            if privacy_mode == "show_and_tell":
-                speak(answer)
+            # STAGE 3: Session-wise Privacy output
+            if is_privacy:
+                # Only this one answer - show only, no speak
+                print(f"Jarvis (privacy, show only): {answer}")
             else:
-                print(f"Jarvis (show only): {answer}")
+                # Normal - show and tell, speak() already prints once
+                speak(answer)
 
 if __name__ == "__main__":
     main()
