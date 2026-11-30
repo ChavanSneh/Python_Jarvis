@@ -87,12 +87,16 @@ def speak(text):
 
 def listen():
     r = sr.Recognizer()
-    r.energy_threshold = 4000
-    r.pause_threshold = 0.8
-    r.dynamic_energy_threshold = True
+    # Near-only settings
+    r.energy_threshold = 8000  # high = only loud + near voice passes, far noise ignored
+    r.pause_threshold = 0.6
+    r.dynamic_energy_threshold = False  # keep it fixed, don't auto-lower for far noise
+    r.phrase_threshold = 0.3
+
     with sr.Microphone() as source:
         print("Listening...")
-        r.adjust_for_ambient_noise(source, duration=0.5)
+        # Listen to room noise for 1 sec, then ignore it
+        r.adjust_for_ambient_noise(source, duration=1.0)
         try:
             audio = r.listen(source, timeout=5, phrase_time_limit=5)
         except sr.WaitTimeoutError:
