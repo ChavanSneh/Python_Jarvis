@@ -85,6 +85,49 @@ def speak(text):
 
     asyncio.run(_speak())
 
+def write_log(message):
+    # writes error in file, no voice, no keys
+    with open("jarvis_log.txt", "a", encoding="utf-8") as f:
+        now = datetime.datetime.now().strftime("%d-%m-%Y %I:%M %p")
+        f.write(f"[{now}] {message}\n")
+
+def report_problem():
+    # user taps Report Problem button
+    write_log("User pressed Report Problem")
+    return "Bro, log is ready in jarvis_log.txt. Please send this file to KalaShade on WhatsApp."
+
+# ---------- NEW: ask_ai - boss function ----------
+def ask_ai(prompt):
+    try:
+        # Try fast first - Groq
+        if groq_client:
+            chat = groq_client.chat.completions.create(
+                messages=[{"role": "user", "content": prompt}],
+                model="llama-3.1-8b-instant"
+            )
+            return chat.choices[0].message.content
+
+        # If Groq not ready, try Gemini
+        if gemini_client:
+            response = gemini_client.models.generate_content(
+                model="gemini-2.0-flash",
+                contents=prompt
+            )
+            return response.text
+
+        return "Bro, both AI brains are off. Check secrets.json."
+
+    except Exception as e:
+        error = str(e)
+        write_log(f"AI Error: {error}")
+
+        if "429" in error or "quota" in error.lower() or "rate" in error.lower():
+            wait_till = datetime.datetime.now() + datetime.timedelta(hours=1)
+            time_str = wait_till.strftime("%I:%M %p")
+            return f"Bro, free API limit is over. Please wait for 1 hour. Try again at {time_str}."
+        else:
+            return f"Bro, some error came: {error}"
+
 def listen():
     r = sr.Recognizer()
     # Near-only settings
