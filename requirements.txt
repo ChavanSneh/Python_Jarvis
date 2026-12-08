@@ -1,0 +1,6 @@
+kivy==2.3.2
+pyjnius==1.8.0
+filetype
+requests
+google-genai
+groq

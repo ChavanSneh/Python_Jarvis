@@ -8,7 +8,8 @@ import os
 from kivy.utils import platform
 from kivy.clock import Clock
 import urllib.request
-import json
+
+from mitra_stage_3 import speak
 
 IS_ANDROID = (platform == 'android')
 
@@ -355,6 +356,92 @@ class MitraBrain:
         self.speak(reply)
         return reply
 
+    def get_user_name(self):
+        try:
+            conn = sqlite3.connect("mitra_memory.db")
+            cur = conn.cursor()
+            cur.execute("CREATE TABLE IF NOT EXISTS user_info (key TEXT PRIMARY KEY, value TEXT)")
+            cur.execute("SELECT value FROM user_info WHERE key = 'user_name'")
+            row = cur.fetchone()
+            conn.close()
+            if row:
+                return row[0]
+            return None
+        except:
+            return None
+
+    def set_user_name(self, name):
+        conn = sqlite3.connect("mitra_memory.db")
+        cur = conn.cursor()
+        cur.execute("CREATE TABLE IF NOT EXISTS user_info (key TEXT PRIMARY KEY, value TEXT)")
+        cur.execute("INSERT OR REPLACE INTO user_info (key, value) VALUES ('user_name', ?)", (name,))
+        conn.commit()
+        conn.close()
+
+    def listening_loop(self):
+        # First time: ask name, save it, use it later
+        user_name = self.get_user_name()
+        if not user_name:
+            self.speak("Hello! I am Mitra. How can I help you today? What is your name?")
+            name_command = self.listen()
+            if "my name is" in name_command:
+                user_name = name_command.replace("my name is", "").strip().title()
+                self.set_user_name(user_name)
+                self.speak(f"Nice to meet you, {user_name}!")
+            else:
+                user_name = "friend"
+        else:
+            self.speak(f"Hello {user_name}! I am Mitra. How can I help you today?")
+
+        last_heard = time.time()
+
+        while True:
+            command = self.listen()
+            print(f"DEBUG - Mitra heard: [{command}]")
+
+            # Silent? Check 15 second auto-off
+            if command == "":
+                if time.time() - last_heard > 15:
+                    self.speak(f"I didn't hear you {user_name}, going to sleep.")
+                    break
+                time.sleep(0.5)
+                continue
+
+            # You spoke, reset timer
+            last_heard = time.time()
+
+            if self.is_stop(command):
+                self.speak(f"Okay {user_name}, stopping now. Bye.")
+                break
+
+            if "mitra" in command:
+                # Remove "mitra" and "hey", keep rest
+                command = command.replace("mitra", "").replace("hey", "").strip()
+                if command == "":
+                    self.speak(f"Yes {user_name}, I am listening.")
+                    last_heard = time.time()
+                    command = self.listen()
+                    print(f"DEBUG - Mitra heard: [{command}]")
+                    if command == "":
+                        continue
+                    last_heard = time.time()
+                    if self.is_stop(command):
+                        self.speak(f"Okay {user_name}, stopping now. Bye.")
+                        break
+
+            # Save name if user says it in middle
+            if "my name is" in command:
+                user_name = command.replace("my name is", "").strip().title()
+                self.set_user_name(user_name)
+                self.speak(f"Okay, I will call you {user_name} from now.")
+                last_heard = time.time()
+                continue
+            # Save name if user says it in middle
+            # Here goes your normal command handling
+            # Example: self.handle_command(command, user_name)
+            # For now, just speak back
+            # self.speak(f"You said: {command}")
+        
     class Hands:
         # Hands inside Brain - only opens apps
         # Brain orders, Hands opens
