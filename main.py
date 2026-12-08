@@ -1,283 +1,289 @@
-# jarvis_stage4.py
-# Stage 1 = Mouth (speak + listen)
-# Stage 2 = Memory (DB)
-# Stage 3 = Privacy (show vs show and tell)
-# Stage 4 = AI Brain (Gemini + Groq)
-
-# jarvis_stage_4.py
-# Stage 1 = Mouth (edge_tts + pygame)
-# Stage 2 = Memory (DB)
-# Stage 3 = Privacy (session-wise, only for that one question)
-# Stage 4 = AI Brain (Gemini + Groq)
-
-import speech_recognition as sr
-import time
-import datetime
-import webbrowser
-import asyncio
-import edge_tts
-import pygame
-import sqlite3
-import json
-from google import genai
-from groq import Groq
-import os
-
-# ---------- SECRET FILE ----------
-with open("secrets.json", "r") as f:
-    secrets = json.load(f)
-
-# ---------- STAGE 4: AI BRAINS - Only one time, no duplicate ----------
-try:
-    gemini_client = genai.Client(api_key=secrets["GEMINI_API_KEY"])
-except Exception as e:
-    gemini_client = None
-    print("Gemini not ready:", e)
+from kivy.app import App
+from kivy.uix.boxlayout import BoxLayout
+from kivy.uix.button import Button
+from kivy.uix.label import Label
+from kivy.uix.scrollview import ScrollView
+from kivy.uix.popup import Popup
+from kivy.uix.textinput import TextInput
+from kivy.uix.gridlayout import GridLayout
+from kivy.clock import Clock
+import threading, time, datetime, json
+from mitra_stage_4 import MitraBrain
+brain = MitraBrain()
 
 try:
-    groq_client = Groq(api_key=secrets["GROQ_API_KEY"])
-except Exception as e:
-    groq_client = None
-    print("Groq not ready:", e)
+    from android.permissions import request_permissions, Permission
+    request_permissions([Permission.RECORD_AUDIO])
+except:
+    pass
 
-# ---------- STAGE 1: MOUTH - edge_tts + pygame only ----------
-def speak(text):
-    print(f"Jarvis: {text}")
+class MitraUI(BoxLayout):
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.orientation = "vertical"
+        top_bar = BoxLayout(orientation="horizontal", size_hint_y=0.1)
+        title_label = Label(text="Mitra", halign="left", valign="middle")
+        gear_btn = Button(text="⚙️", size_hint_x=0.15)
+        gear_btn.bind(on_press=self.open_settings)
+        top_bar.add_widget(title_label)
+        top_bar.add_widget(gear_btn)
+        self.add_widget(top_bar)
 
-    async def _speak():
-        filename = "jarvis_voice.mp3"
+        self.chat_label = Label(text="Hi, I'm Mitra", size_hint_y=None, halign="left", valign="top")
+        self.chat_label.bind(width=lambda inst, w: setattr(inst, 'text_size', (w, None)))
+        self.chat_label.bind(texture_size=self.update_height)
+        scroll = ScrollView()
+        scroll.add_widget(self.chat_label)
+        self.add_widget(scroll)
 
-        # Step 1: Free the old file first
+        type_bar = BoxLayout(orientation="horizontal", size_hint_y=0.1)
+        self.type_input = TextInput(hint_text="Type here if MIC didn't hear...", multiline=False)
+        send_btn = Button(text="Send", size_hint_x=0.2)
+        send_btn.bind(on_press=self.on_send_typed)
+        type_bar.add_widget(self.type_input)
+        type_bar.add_widget(send_btn)
+        self.add_widget(type_bar)
+
+        self.mic_btn = Button(text="🎤 TAP TO SPEAK", size_hint_y=0.2, background_color=(0.2, 0.5, 1, 1))
+        self.mic_btn.bind(on_press=self.on_mic)
+        self.add_widget(self.mic_btn)
+                # Don't let Android result binding crash UI
         try:
-            pygame.mixer.music.stop()
-            pygame.mixer.music.unload()
-            pygame.mixer.quit()
+            self.bind_android_result()
+        except Exception as e:
+            print("bind_android_result failed, ignoring:", e)
+
+    def update_height(self, instance, value):
+        instance.height = value[1]
+
+    def get_time(self):
+        return time.strftime("%H:%M")
+
+    def bind_android_result(self):
+        try:
+            from android import activity
+            activity.bind(on_activity_result=self.on_activity_result)
+            print("Android result bind OK")
+        except Exception as e:
+            print(f"bind failed: {e}")
+
+    def on_activity_result(self, request_code, result_code, intent):
+        if request_code == 1234 and intent is not None:
+            try:
+                import importlib
+                jnius = importlib.import_module("jnius")
+                autoclass = jnius.autoclass
+                RecognizerIntent = autoclass('android.speech.RecognizerIntent')
+                results = intent.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                if results:
+                    user_text = str(results.get(0))
+                    Clock.schedule_once(lambda dt: self.after_listen(user_text))
+            except Exception as e:
+                print(f"result failed: {e}")
+                Clock.schedule_once(lambda dt: self.after_listen(""))
+
+    def on_mic(self, instance):
+        self.mic_btn.background_color = (0.2, 0.8, 0.2, 1)
+        self.mic_btn.text = "🎤 LISTENING..."
+        threading.Thread(target=self.do_listen, daemon=True).start()
+
+    def do_listen(self):
+        try:
+            import importlib
+            jnius = importlib.import_module("jnius")
+            autoclass = jnius.autoclass
+            Intent = autoclass('android.content.Intent')
+            RecognizerIntent = autoclass('android.speech.RecognizerIntent')
+            PythonActivity = autoclass('org.kivy.android.PythonActivity')
+            activity = PythonActivity.mActivity
+            intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            intent.putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak now...")
+            activity.startActivityForResult(intent, 1234)
+            return
+        except Exception as e:
+            print(f"Android listen failed: {e}")
+            Clock.schedule_once(lambda dt: self.after_listen(""))
+
+    def after_listen(self, user_text):
+        if not user_text:
+            t = self.get_time()
+            self.chat_label.text += f"\n[{t}] Mitra: Did not hear clearly. Please type below."
+            self.mic_btn.background_color = (0.2, 0.5, 1, 1)
+            self.mic_btn.text = "🎤 TAP TO SPEAK"
+            return
+        t = self.get_time()
+        self.chat_label.text += f"\n[{t}] You: {user_text}"
+        # Reload keys fresh every time, so Save works without restart
+        try:
+            brain.load_secrets()
         except:
             pass
+        # Show thinking, so you know it is trying internet
+        self.chat_label.text += f"\n[{t}] Mitra: Thinking..."
+        answer = brain.handle_command(user_text)
+        # Remove the Thinking line and show real answer
+        # Simple way: just add answer below
+        t = self.get_time()
+        self.chat_label.text += f"\n[{t}] Mitra: {answer}"
+        self.mic_btn.background_color = (0.2, 0.5, 1, 1)
+        self.mic_btn.text = "🎤 TAP TO SPEAK"
 
-        # Step 2: Wait a little, then delete old file if it exists
-        time.sleep(0.2)
+    def on_send_typed(self, instance):
+        _ = instance
+        user_text = self.type_input.text.strip()
+        if not user_text:
+            return
+        t = self.get_time()
+        self.chat_label.text += f"\n[{t}] You: {user_text}"
+        self.type_input.text = ""
+        # Reload keys fresh every time, so Save works without restart
         try:
-            if os.path.exists(filename):
-                os.remove(filename)
+            brain.load_secrets()
         except:
             pass
+        answer = brain.handle_command(user_text)
+        t = self.get_time()
+        self.chat_label.text += f"\n[{t}] Mitra: {answer}"
 
-        # Step 3: Save new voice on same file
-        communicate = edge_tts.Communicate(text, "en-IN-NeerjaNeural")
-        await communicate.save(filename)
+    def open_settings(self, instance):
+        _ = instance
+    # Use ScrollView so popup never overflows on small phone screen
+        from kivy.uix.scrollview import ScrollView
 
-        # Step 4: Play it
-        pygame.mixer.init()
-        pygame.mixer.music.load(filename)
-        pygame.mixer.music.play()
+        layout = GridLayout(cols=1, spacing=8, padding=10, size_hint_y=None)
+        layout.bind(minimum_height=layout.setter('height'))
 
-        while pygame.mixer.music.get_busy():
-            pygame.time.wait(100)
+    # Headings - white on dark, fixed height
+        gemini_heading = Label(text="GEMINI", halign="left", valign="middle", size_hint_y=None, height=30, bold=True, color=(1, 1, 1, 1))
+        gemini_heading.bind(width=lambda inst, w: setattr(inst, 'text_size', (w, None)))
 
-        # Step 5: Free it again for next time
+    # Inputs - BLACK text on WHITE box, fixed height 50, so no overlap
+        self.gemini_input = TextInput(
+            hint_text="Enter Gemini API Key",
+            multiline=False, password=True,
+            foreground_color=(0, 0, 0, 1),
+            background_color=(1, 1, 1, 1),
+            cursor_color=(0, 0, 0, 1),
+            size_hint_y=None, height=50
+        )
+
+        groq_heading = Label(text="GROQ", halign="left", valign="middle", size_hint_y=None, height=30, bold=True, color=(1, 1, 1, 1))
+        groq_heading.bind(width=lambda inst, w: setattr(inst, 'text_size', (w, None)))
+
+        self.groq_input = TextInput(
+            hint_text="Enter Groq API Key",
+            multiline=False, password=True,
+            foreground_color=(0, 0, 0, 1),
+            background_color=(1, 1, 1, 1),
+            cursor_color=(0, 0, 0, 1),
+            size_hint_y=None, height=50
+        )
+
+        # Info box - LIGHT GREY on dark, not white on white
+        info_box = Label(
+            text="Where to get keys:\nGemini: Go to Google AI Studio - aistudio.google.com - Create API Key\nGroq: Go to Groq Console - console.groq.com - Create API Key\nPaste key above and tap Save. Keys stay only on your phone.",
+            halign="left", valign="top",
+            size_hint_y=None, height=100,
+            font_size="12sp",
+            color=(0.85, 0.85, 0.85, 1)
+        )
+        info_box.bind(width=lambda inst, w: setattr(inst, 'text_size', (w, None)))
+
+        # Buttons - all fixed height 50, so they don't stretch
+        save_btn = Button(text="Save API Keys", size_hint_y=None, height=50)
+        save_btn.bind(on_press=self.save_api_key)
+
+        privacy_btn = Button(text=f"Privacy: {brain.get_privacy_mode()} - Tap to Toggle", size_hint_y=None, height=50)
+        privacy_btn.bind(on_press=self.toggle_privacy)
+
+        errors_btn = Button(text="View Errors", size_hint_y=None, height=50)
+        errors_btn.bind(on_press=self.view_errors)
+
+        clear_btn = Button(text="Clear Chat", size_hint_y=None, height=50)
+        clear_btn.bind(on_press=self.clear_chat)
+
+        about_btn = Button(text="About Mitra", size_hint_y=None, height=50)
+        about_btn.bind(on_press=self.show_about)
+
+        layout.add_widget(gemini_heading)
+        layout.add_widget(self.gemini_input)
+        layout.add_widget(groq_heading)
+        layout.add_widget(self.groq_input)
+        layout.add_widget(info_box)
+        layout.add_widget(save_btn)
+        layout.add_widget(privacy_btn)
+        layout.add_widget(errors_btn)
+        layout.add_widget(clear_btn)
+        layout.add_widget(about_btn)
+
+        # ScrollView wraps layout
+        scroll = ScrollView(size_hint=(1, 1), do_scroll_x=False)
+        scroll.add_widget(layout)
+
+        popup = Popup(title="Settings", content=scroll, size_hint=(0.9, 0.85))
+        popup.open()
+        self.settings_popup = popup    
+
+    def save_api_key(self, _instance):
+        _ = _instance  # Kivy passes button, we don't need it
         try:
-            pygame.mixer.music.stop()
-            pygame.mixer.music.unload()
-            pygame.mixer.quit()
-        except:
-            pass
-
-    asyncio.run(_speak())
-
-def write_log(message):
-    # writes error in file, no voice, no keys
-    with open("jarvis_log.txt", "a", encoding="utf-8") as f:
-        now = datetime.datetime.now().strftime("%d-%m-%Y %I:%M %p")
-        f.write(f"[{now}] {message}\n")
-
-def report_problem():
-    # user taps Report Problem button
-    write_log("User pressed Report Problem")
-    return "Bro, log is ready in jarvis_log.txt. Please send this file to KalaShade on WhatsApp."
-
-# ---------- NEW: ask_ai - boss function ----------
-def ask_ai(prompt):
-    try:
-        # Try fast first - Groq
-        if groq_client:
-            chat = groq_client.chat.completions.create(
-                messages=[{"role": "user", "content": prompt}],
-                model="llama-3.1-8b-instant"
-            )
-            return chat.choices[0].message.content
-
-        # If Groq not ready, try Gemini
-        if gemini_client:
-            response = gemini_client.models.generate_content(
-                model="gemini-2.0-flash",
-                contents=prompt
-            )
-            return response.text
-
-        return "Bro, both AI brains are off. Check secrets.json."
-
-    except Exception as e:
-        error = str(e)
-        write_log(f"AI Error: {error}")
-
-        if "429" in error or "quota" in error.lower() or "rate" in error.lower():
-            wait_till = datetime.datetime.now() + datetime.timedelta(hours=1)
-            time_str = wait_till.strftime("%I:%M %p")
-            return f"Bro, free API limit is over. Please wait for 1 hour. Try again at {time_str}."
-        else:
-            return f"Bro, some error came: {error}"
-
-def listen():
-    r = sr.Recognizer()
-    # Near-only settings
-    r.energy_threshold = 8000  # high = only loud + near voice passes, far noise ignored
-    r.pause_threshold = 0.6
-    r.dynamic_energy_threshold = False  # keep it fixed, don't auto-lower for far noise
-    r.phrase_threshold = 0.3
-
-    with sr.Microphone() as source:
-        print("Listening...")
-        # Listen to room noise for 1 sec, then ignore it
-        r.adjust_for_ambient_noise(source, duration=1.0)
-        try:
-            audio = r.listen(source, timeout=5, phrase_time_limit=5)
-        except sr.WaitTimeoutError:
-            print("No voice heard, waiting again...")
-            return ""
-        except:
-            return ""
-    try:
-        text = r.recognize_google(audio)
-        print(f"You: {text}")
-        return text.lower()
-    except:
-        print("Did not hear clearly.")
-        return ""
-
-# ---------- STAGE 2: MEMORY (DB) ----------
-DB_NAME = "jarvis_memory.db"
-
-def init_db():
-    conn = sqlite3.connect(DB_NAME)
-    cursor = conn.cursor()
-    cursor.execute("CREATE TABLE IF NOT EXISTS memory (key TEXT PRIMARY KEY, value TEXT)")
-    conn.commit()
-    conn.close()
-
-def save_memory(key, value):
-    conn = sqlite3.connect(DB_NAME)
-    cursor = conn.cursor()
-    cursor.execute("INSERT OR REPLACE INTO memory VALUES (?, ?)", (key, value))
-    conn.commit()
-    conn.close()
-
-def get_memory(key=""):
-    conn = sqlite3.connect(DB_NAME)
-    cursor = conn.cursor()
-    if key == "":
-        cursor.execute("SELECT key, value FROM memory")
-        rows = cursor.fetchall()
-    else:
-        cursor.execute("SELECT value FROM memory WHERE key=?", (key,))
-        rows = cursor.fetchall()
-    conn.close()
-    return rows
-
-def get_all_memory_text():
-    rows = get_memory()
-    text = ""
-    for k, v in rows:
-        text += f"{k}: {v}\n"
-    return text
-
-# ---------- STAGE 4: AI FUNCTIONS ----------
-def ask_groq(user_text, memory_text):
-    prompt = f"You are Jarvis. Answer in simple English. Keep it short.\nMemory:\n{memory_text}\nUser: {user_text}"
-    res = groq_client.chat.completions.create(
-        model="openai/gpt-oss-20b",
-        messages=[{"role": "user", "content": prompt}]
-    )
-    return res.choices[0].message.content
-
-def ask_gemini(user_text, memory_text):
-    prompt = f"You are Jarvis. Answer in simple English with one real-life example.\nMemory:\n{memory_text}\nUser: {user_text}"
-    res = gemini_client.models.generate_content(
-        model="gemini-3.8-flash",
-        contents=prompt
-    )
-    return res.text
-
-def choose_brain(user_text):
-    text = user_text.lower()
-    quick = ["time", "date", "open", "hi", "hello", "play"]
-    if any(w in text for w in quick) or len(text.split()) < 8:
-        return "groq"
-    return "gemini"
-
-def ask_jarvis_ai(user_text):
-    memory_text = get_all_memory_text()
-    brain = choose_brain(user_text)
-    print(f"Jarvis chose brain: {brain}")
-    try:
-        if brain == "groq":
-            return ask_groq(user_text, memory_text)
-        else:
-            return ask_gemini(user_text, memory_text)
-    except Exception as e:
-        print(f"{brain} failed, switching brain. Error: {e}")
-        if brain == "groq":
-            return ask_gemini(user_text, memory_text)
-        else:
-            return ask_groq(user_text, memory_text)
-
-# ---------- STAGE 3 + 4: MAIN LOOP ----------
-def main():
-    init_db()
-    privacy_mode = "show_and_tell"
-
-    speak("Jarvis Stage 4 ready. Say Hey Jarvis to start.")
-    while True:
-        print("\nSay 'Hey Jarvis' or tap Enter to talk...")
-        command = listen()
-
-        # Tap-elsewhere-to-quit rule: if you say quit, Jarvis stops
-        if "quit" in command or "stop" in command:
-            speak("Okay, closing Jarvis.")
-            break
-
-        if "hey jarvis" in command or "jarvis" in command:
-            speak("Yes, I am listening.")
-            user_text = listen()
-
-            if user_text == "":
-                continue
-
-            # Quit / Stop inside also - after Hey Jarvis
-            if "quit" in user_text or "stop" in user_text:
-                speak("Okay, closing Jarvis.")
-                break
-
-            # Session-wise check - only for THIS question
-            is_privacy = "privacy" in user_text
-
-            # Remember command from Stage 2
-            if "remember" in user_text:
-                save_memory("user_note", user_text)
-                answer = "Okay, I remembered it."
-            elif "what is my name" in user_text or "who am i" in user_text:
-                rows = get_memory()
-                answer = f"From my memory: {rows}" if rows else "I don't have your name saved yet."
+            gemini_key = self.gemini_input.text.strip() if hasattr(self, "gemini_input") else ""
+            groq_key = self.groq_input.text.strip() if hasattr(self, "groq_input") else ""
+            ok = brain.save_api_key(gemini_key, groq_key)
+            t = self.get_time()
+            if ok:
+                self.chat_label.text += f"\n[{t}] Mitra: Both API Keys saved. Now Online."
+                try:
+                    self.settings_popup.dismiss()
+                except:
+                    pass
             else:
-                answer = ask_jarvis_ai(user_text)
+                self.chat_label.text += f"\n[{t}] Mitra: Save failed, try again."
+        except Exception as e:
+            print("SAVE BUTTON ERROR:", e)
+            try:
+                self.chat_label.text += f"\n[{self.get_time()}] Mitra: Save error, but app still running."
+            except:
+                pass
+                    
+    def toggle_privacy(self, instance):
+        _ = instance  # Button passed by Kivy, not needed
+        current = brain.get_privacy_mode()
+        new = "show_only" if current == "show_and_tell" else "show_and_tell"
+        brain.set_privacy_mode(new)
+        self.chat_label.text += f"\n[{self.get_time()}] Mitra: Privacy is now {new}."
+        self.settings_popup.dismiss()
 
-            # STAGE 3: Session-wise Privacy output
-            if is_privacy:
-                # Only this one answer - show only, no speak
-                print(f"Jarvis (privacy, show only): {answer}")
-            else:
-                # Normal - show and tell, speak() already prints once
-                speak(answer)
+    def view_errors(self, instance):
+        _ = instance  # Button passed by Kivy, not needed
+        try:
+            with open("errors.txt", "r", encoding="utf-8") as f:
+                errors = f.read()
+        except:
+            errors = "No errors yet."
+        self.chat_label.text += f"\n[{self.get_time()}] Errors:\n{errors}"
+        self.settings_popup.dismiss()
+
+    def clear_chat(self, instance):
+        _ = instance  # Button passed by Kivy, not needed
+        lines = self.chat_label.text.split("\n")
+        error_lines = [l for l in lines if "Error" in l or "error" in l]
+        if error_lines:
+            with open("errors.txt", "a", encoding="utf-8") as f:
+                for l in error_lines:
+                    f.write(f"[{datetime.datetime.now().strftime('%d-%m-%Y %H:%M')}] {l}\n")
+        self.chat_label.text = "Hi, I'm Mitra"
+        self.settings_popup.dismiss()
+
+    def show_about(self, instance):
+        _ = instance  # Button passed by Kivy, not needed
+        self.chat_label.text += f"\n[{self.get_time()}] Mitra: Mitra by KalaShade. Offline + Online. 1 person, 1 AI, 2026."
+        self.settings_popup.dismiss()
+
+class MitraApp(App):
+    def build(self):
+        return MitraUI()
 
 if __name__ == "__main__":
-    main()
+    MitraApp().run()

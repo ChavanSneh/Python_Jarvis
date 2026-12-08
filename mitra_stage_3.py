@@ -7,15 +7,15 @@ import edge_tts
 import pygame
 
 def speak(text):
-    clean_text = text.replace("Jarvis:", "").strip()
-    print(f"Jarvis: {clean_text}")
+    clean_text = text.replace("Mitra:", "").strip()
+    print(f"Mitra: {clean_text}")
     if clean_text == "":
         return
     for attempt in range(2):
         try:
-            asyncio.run(edge_tts.Communicate(clean_text, "en-IN-PrabhatNeural").save("jarvis_voice.mp3"))
+            asyncio.run(edge_tts.Communicate(clean_text, "en-IN-PrabhatNeural").save("mitra_voice.mp3"))
             pygame.mixer.init()
-            pygame.mixer.music.load("jarvis_voice.mp3")
+            pygame.mixer.music.load("mitra_voice.mp3")
             pygame.mixer.music.play()
             while pygame.mixer.music.get_busy():
                 time.sleep(0.1)
@@ -65,44 +65,44 @@ def is_stop(command):
 def do_command(command):
 # 1. HELLO
     if "hello" in command:
-        return "Jarvis: Hello KalaShade. How are you?"
+        return "Mitra: Hello KalaShade. How are you?"
 
 # 2. HOW ARE YOU
     elif "how are you" in command:
-        return "Jarvis: I am doing great! How about you?"
+        return "Mitra: I am doing great! How about you?"
     
 # 3. TIME
     elif "time" in command:
         now = datetime.datetime.now()
-        return f"Jarvis: Time is {now.strftime('%I:%M %p')}"
+        return f"Mitra: Time is {now.strftime('%I:%M %p')}"
 
 # 4. DATE
     elif "date" in command:
         today = datetime.date.today()
-        return f"Jarvis: Today is {today}"
+        return f"Mitra: Today is {today}"
     
 # 5. MONTH
     elif "month" in command:
         now = datetime.datetime.now()
-        return f"Jarvis: Month is {now.strftime('%B')}"
+        return f"Mitra: Month is {now.strftime('%B')}"
 
 # 6. DAY
     elif "day" in command:
         now = datetime.datetime.now()
-        return f"Jarvis: Today is {now.strftime('%A')}, {now.day}"
+        return f"Mitra: Today is {now.strftime('%A')}, {now.day}"
     
 # 7. YEAR
     elif "year" in command:
         now = datetime.datetime.now()
-        return f"Jarvis: Year is {now.year}"
+        return f"Mitra: Year is {now.year}"
 
 # 8. WHO ARE YOU
     elif "who are you" in command:
-        return "Jarvis: I am Jarvis, Stage 3 Base. Created by KalaShade. No AI yet."
+        return "Mitra: I am Mitra, Stage 3 Base. Created by KalaShade. No AI yet."
 
 # 9. HELP - Shows all commands
     elif "help" in command:
-        return "Jarvis: I can do:\n- hello, time, date, who are you\n- open youtube, open amazon\n- search for X, incognito search for X\n- bye"
+        return "Mitra: I can do:\n- hello, time, date, who are you\n- open youtube, open amazon\n- search for X, incognito search for X\n- bye"
 
 # 10. OPEN YOUTUBE - Laptop + Mobile
     elif "open youtube" in command:
@@ -112,25 +112,25 @@ def do_command(command):
 # 11. OPEN AMAZON - Your book page
     elif "open amazon" in command:
         webbrowser.open("https://www.amazon.in/dp/B0HS9617FD")
-        return "Jarvis: Opening your Twisted Tales book..."
+        return "Mitra: Opening your Twisted Tales book..."
 
 # 12. INCOGNITO SEARCH - Show only, No Tell, No History
     elif "incognito search for " in command:
         topic = command.replace("incognito search for ", "")
         webbrowser.open(f"https://www.bing.com/search?q={topic}")
-        return f"Jarvis: Incognito mode. Showing only, no tell, no history."
+        return f"Mitra: Incognito mode. Showing only, no tell, no history."
 
 # 13. SEARCH - Normal, Show + Tell
     elif "search for " in command:
         topic = command.replace("search for ", "")
         webbrowser.open(f"https://www.bing.com/search?q={topic}")
-        return f"Jarvis: Showing results for {topic}"
+        return f"Mitra: Showing results for {topic}"
     
 speak("Hello KalaShade. Stage 3 ready. Ear and Voice on.")
 
 while True:
     command = listen()
-    print(f"DEBUG - Jarvis heard: [{command}]")  # <-- This tells us what Jarvis heard, bro
+    print(f"DEBUG - Mitra heard: [{command}]")  # <-- This tells us what Mitra heard, bro
 
     if command == "":
         time.sleep(0.5)
@@ -140,13 +140,13 @@ while True:
         speak("Okay KalaShade, stopping now. Bye.")
         break
 
-    if "jarvis" in command:
-        # Remove "jarvis" and "hey", keep rest, bro. One step, bro.
-        command = command.replace("jarvis", "").replace("hey", "").strip()
+    if "mitra" in command:
+        # Remove "mitra" and "hey", keep rest, bro. One step, bro.
+        command = command.replace("mitra", "").replace("hey", "").strip()
         if command == "":
             speak("Yes KalaShade, I am listening.")
             command = listen()
-            print(f"DEBUG - Jarvis heard: [{command}]")
+            print(f"DEBUG - Mitra heard: [{command}]")
             if is_stop(command):
                 speak("Okay KalaShade, stopping now. Bye.")
                 break
