@@ -1,16 +1,40 @@
-import speech_recognition as sr
+try:
+    import speech_recognition as sr
+except ImportError:
+    sr = None
+    print("speech_recognition not available on Android, using Android mic")
 import time
 import datetime
 import webbrowser
 import asyncio
-import edge_tts
-import pygame
+
+
+try:
+    import speech_recognition as sr
+except:
+    sr = None
+
+try:
+    import edge_tts
+except:
+    edge_tts = None
+
+try:
+    import pygame
+except:
+    pygame = None
 
 def speak(text):
     clean_text = text.replace("Mitra:", "").strip()
     print(f"Mitra: {clean_text}")
     if clean_text == "":
         return
+
+    # Android guard - if edge_tts / pygame not in APK, don't crash, skip audio
+    if edge_tts is None or pygame is None:
+        print("DEBUG - Voice not available on Android (edge_tts/pygame missing), skipping audio, bro.")
+        return
+
     for attempt in range(2):
         try:
             asyncio.run(edge_tts.Communicate(clean_text, "en-IN-PrabhatNeural").save("mitra_voice.mp3"))
@@ -26,8 +50,7 @@ def speak(text):
             time.sleep(0.5)
             if attempt == 1:
                 print("DEBUG - Edge failed twice, skipping audio, bro.")
-
-listener = sr.Recognizer()
+listener = sr.Recognizer() if sr else None
 
 def listen():
     with sr.Microphone() as source:
